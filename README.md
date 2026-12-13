@@ -1,5 +1,11 @@
 # Turquaz Standalone — Resurrected
 
+> **Not (e-belge entegrasyon dalı):** Bu branch
+> (`claude/einvoice-api-integration-6ylE8`) `legacy/standalone-resurrected`
+> kodu üzerine kuruludur ve GİB e-Arşiv/e-Fatura entegrasyonu (özel entegratör
+> API'leri için sağlayıcı-bağımsız katman) eklemeyi hedefler. Tasarım:
+> `docs/einvoice/PLAN.md`.
+
 Bu branch, orijinal **Turquaz Financial Accounting** (2004–2010) kaynak kodunu
 modern toolchain ile derleyip Linux/Windows/macOS (x86_64 + Apple Silicon)
 için paketleyen "diriliş" branch'idir. CVS'den Git'e dönüştürülmüş tam
@@ -87,5 +93,7 @@ getir.
 
 ## Lisans
 
-Orijinal Turquaz **GNU GPL v2**. Bu reprodüksiyon ve build yığını da
-GPLv2-uyumlu kalır.
+Orijinal kaynak dosyaları **GNU GPL sürüm 2 veya sonrası** der. Bu depo
+**GNU GPL sürüm 3** ile dağıtılır ([LICENSE](LICENSE)). "veya sonrası"
+izni bu dağıtıma izin verir. Orijinal telif satırları durur.
+Gerekçe: [NOTICE](NOTICE).
