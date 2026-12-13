@@ -66,7 +66,7 @@ public class IzibizProvider implements EInvoiceProvider {
             throws EInvoiceException {
         try {
             HttpJson.Response resp = HttpJson.get(
-                    baseUrl(creds) + "/v1/earchive/invoices/" + ettn,
+                    baseUrl(creds) + "/v1/earchive/invoices/" + HttpJson.pathSegment(ettn),
                     authHeaders(creds));
             return interpret(resp, "durum sorgu");
         } catch (IOException e) {

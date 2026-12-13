@@ -46,6 +46,18 @@ public final class HttpJson {
         return send("GET", url, null, headers);
     }
 
+    /** Encode one URL path segment so a value cannot change the request path. */
+    public static String pathSegment(String raw) {
+        if (raw == null || raw.length() == 0) {
+            return "";
+        }
+        try {
+            return java.net.URLEncoder.encode(raw, "UTF-8").replace("+", "%20");
+        } catch (java.io.UnsupportedEncodingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     public static Response send(String method, String url, String jsonBody,
                                 Map<String, String> headers) throws IOException {
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();

@@ -1,8 +1,13 @@
 package com.turquaz.einvoice.test;
 
+import java.io.File;
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.attribute.PosixFilePermission;
+import java.util.Set;
 
 import com.turquaz.einvoice.config.EInvoiceSettings;
+import com.turquaz.einvoice.config.EInvoiceSettingsStore;
 import com.turquaz.einvoice.config.ProviderProfile;
 import com.turquaz.einvoice.model.EInvoice;
 import com.turquaz.einvoice.model.EInvoiceLine;
@@ -13,6 +18,7 @@ import com.turquaz.einvoice.provider.EInvoiceProvider;
 import com.turquaz.einvoice.provider.NilveraProvider;
 import com.turquaz.einvoice.provider.ProviderCredentials;
 import com.turquaz.einvoice.routing.EInvoiceRouter;
+import com.turquaz.einvoice.util.HttpJson;
 import com.turquaz.einvoice.util.Json;
 
 /**
@@ -21,9 +27,9 @@ import com.turquaz.einvoice.util.Json;
  * router/provider flow with a mock provider.
  *
  * Run:  java com.turquaz.einvoice.test.EInvoiceSelfTest
- * Optional real Nilvera test-env call: set NILVERA_API_KEY (and optionally
- * NILVERA_BASE_URL); the test then performs a live submit and prints the
- * result without asserting on it.
+ * A live Nilvera call is not part of this test. It runs only when both
+ * NILVERA_LIVE_SUBMIT=1 and NILVERA_API_KEY are set, and its result is not
+ * asserted. Do not set those in CI.
  *
  * Exit code 0 = all asserts passed, 1 = at least one failure.
  */
@@ -35,8 +41,10 @@ public class EInvoiceSelfTest {
     public static void main(String[] args) {
         testTotals();
         testJson();
+        testPathSegment();
         testMultiIntegratorValidation();
         testRouterAndFlow();
+        testConfigFileRoundTrip();
         maybeRealNilvera();
 
         System.out.println("----------------------------------------");
@@ -154,10 +162,56 @@ public class EInvoiceSelfTest {
         check("router aktif profil yoksa hata", threw);
     }
 
+    private static void testPathSegment() {
+        String encoded = HttpJson.pathSegment("ab/../c d");
+        check("path keeps slash inside the segment", encoded.indexOf('/') < 0);
+        check("path encodes space", encoded.indexOf(' ') < 0 && encoded.indexOf("%20") >= 0);
+        check("empty path segment", "".equals(HttpJson.pathSegment(null)));
+    }
+
+    private static void testConfigFileRoundTrip() {
+        File tmp = null;
+        String prev = System.getProperty("turquaz.einvoice.config");
+        try {
+            tmp = File.createTempFile("turquaz-einvoice", ".properties");
+            System.setProperty("turquaz.einvoice.config", tmp.getAbsolutePath());
+            EInvoiceSettings s = new EInvoiceSettings();
+            s.setSellerTaxNumber("1234567890");
+            ProviderProfile p = new ProviderProfile("p1", "nilvera");
+            p.getCredentials().setApiKey("not-a-real-key");
+            p.setSeries(EInvoiceType.EARSIV, "TUR");
+            s.addProfile(p);
+            s.setActiveProfile(EInvoiceType.EARSIV, "p1");
+            EInvoiceSettingsStore.save(s);
+            EInvoiceSettings loaded = EInvoiceSettingsStore.load();
+            check("seller roundtrip", "1234567890".equals(loaded.getSellerTaxNumber()));
+            boolean keyOk = loaded.getProfiles().size() == 1
+                    && "not-a-real-key".equals(loaded.getProfiles().get(0).getCredentials().getApiKey());
+            check("api key roundtrip", keyOk);
+            if (tmp.toPath().getFileSystem().supportedFileAttributeViews().contains("posix")) {
+                Set<PosixFilePermission> perms = Files.getPosixFilePermissions(tmp.toPath());
+                check("config not group-readable", !perms.contains(PosixFilePermission.GROUP_READ));
+                check("config not world-readable", !perms.contains(PosixFilePermission.OTHERS_READ));
+            }
+        } catch (Exception e) {
+            check("config roundtrip exception: " + e.getMessage(), false);
+        } finally {
+            if (prev == null) {
+                System.clearProperty("turquaz.einvoice.config");
+            } else {
+                System.setProperty("turquaz.einvoice.config", prev);
+            }
+            if (tmp != null) {
+                tmp.delete();
+            }
+        }
+    }
+
     private static void maybeRealNilvera() {
         String apiKey = System.getenv("NILVERA_API_KEY");
-        if (apiKey == null || apiKey.trim().length() == 0) {
-            System.out.println("[bilgi] NILVERA_API_KEY yok; canli test ortami cagrisi atlandi.");
+        String live = System.getenv("NILVERA_LIVE_SUBMIT");
+        if (!"1".equals(live) || apiKey == null || apiKey.trim().length() == 0) {
+            System.out.println("[bilgi] Canli Nilvera cagrisi kapali (NILVERA_LIVE_SUBMIT=1 ve NILVERA_API_KEY gerekir).");
             return;
         }
         ProviderCredentials c = new ProviderCredentials();

@@ -124,6 +124,16 @@ public final class EInvoiceSettingsStore {
         } finally {
             close(out);
         }
+        restrictToOwner(f);
+    }
+
+    /** API keys sit in this file in clear text. Keep it owner-read/write only. */
+    private static void restrictToOwner(File f) {
+        f.setReadable(false, false);
+        f.setWritable(false, false);
+        f.setExecutable(false, false);
+        f.setReadable(true, true);
+        f.setWritable(true, true);
     }
 
     // ---- yardýmcýlar -------------------------------------------------------

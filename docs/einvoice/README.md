@@ -4,6 +4,14 @@ Bu dizin, Turquaz'a GİB e-belge gönderme yeteneği ekleyen çalışmanın
 dokümantasyonudur. Tasarım kararları ve maliyet/mevzuat araştırması için
 [`PLAN.md`](PLAN.md) dosyasına bakın.
 
+**Bu dal `main`'e alınmaya hazır değildir.** Nilvera ve İzibiz uç noktaları
+ile JSON alan adları entegratör dokümanına karşı doğrulanmamıştır. HTTP 2xx
+yanıtı `SENT` yazılıyor; bu, GİB kabulü değildir. API anahtarı
+`database/einvoice.properties` içinde düz metin durur. Gerçek bir mükellef
+anahtarıyla "Kes" denemeyin. Canlı çağrı için testte hem
+`NILVERA_LIVE_SUBMIT=1` hem `NILVERA_API_KEY` gerekir; CI bu değişkenleri
+kullanmaz.
+
 ## Yaklaşım
 
 - **Özel entegratör API** modeli: Turquaz entegratör *olmaz*; lisanslı bir

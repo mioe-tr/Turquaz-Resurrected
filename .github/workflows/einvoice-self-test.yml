@@ -1,0 +1,49 @@
+name: e-Arşiv offline self-test
+
+# Compiles the provider-independent e-invoice layer and runs EInvoiceSelfTest.
+# No database, display, or network. Live integrator calls stay off unless
+# NILVERA_LIVE_SUBMIT=1 is set, which this job does not set.
+
+on:
+  push:
+    paths:
+      - 'TurquazBusinessLogic/src/com/turquaz/einvoice/**'
+      - '.github/workflows/einvoice-self-test.yml'
+  pull_request:
+    paths:
+      - 'TurquazBusinessLogic/src/com/turquaz/einvoice/**'
+      - '.github/workflows/einvoice-self-test.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  self-test:
+    name: EInvoiceSelfTest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Compile and run
+        run: |
+          set -euo pipefail
+          if [ ! -d TurquazBusinessLogic/src/com/turquaz/einvoice ]; then
+            echo "e-invoice sources are not on this branch"
+            exit 0
+          fi
+          mkdir -p /tmp/eitest
+          mapfile -d '' sources < <(find TurquazBusinessLogic/src/com/turquaz/einvoice -name '*.java' -print0)
+          # DAL, BL and the mapper need Hibernate and the Turquaz entities.
+          # The offline test covers totals, JSON, routing, and the settings file.
+          filtered=()
+          for f in "${sources[@]}"; do
+            case "$f" in
+              */dal/*|*/bl/*|*/map/*) ;;
+              *) filtered+=("$f") ;;
+            esac
+          done
+          javac --release 8 -encoding ISO-8859-9 -d /tmp/eitest "${filtered[@]}"
+          env -u NILVERA_API_KEY -u NILVERA_LIVE_SUBMIT -u NILVERA_BASE_URL \
+            java -cp /tmp/eitest com.turquaz.einvoice.test.EInvoiceSelfTest

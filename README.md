@@ -93,5 +93,7 @@ getir.
 
 ## Lisans
 
-Orijinal Turquaz **GNU GPL v2**. Bu reprodüksiyon ve build yığını da
-GPLv2-uyumlu kalır.
+Orijinal kaynak dosyaları **GNU GPL sürüm 2 veya sonrası** der. Bu depo
+**GNU GPL sürüm 3** ile dağıtılır ([LICENSE](LICENSE)). "veya sonrası"
+izni bu dağıtıma izin verir. Orijinal telif satırları durur.
+Gerekçe: [NOTICE](NOTICE).

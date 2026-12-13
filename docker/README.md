@@ -164,6 +164,6 @@ hâlâ duruyor; "Import Existing Projects" akışı çalışır.
 
 ## Lisans
 
-Orijinal Turquaz **GPLv2** ile dağıtılmıştı; bu reprodüksiyon ve build
-katmanı da GPLv2-uyumlu kalır. Modern Turquaz Resurrected (ana branch)
-GPLv3.
+Orijinal Turquaz kaynakları **GPL sürüm 2 veya sonrası** ile dağıtılmıştı.
+Bu depo **GNU GPL sürüm 3** ile dağıtılır. Ayrıntı kök dizindeki NOTICE
+dosyasındadır. Orijinal telif satırları silinmez.

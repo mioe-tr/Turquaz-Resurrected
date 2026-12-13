@@ -65,7 +65,7 @@ public class NilveraProvider implements EInvoiceProvider {
     public EInvoiceResult queryStatus(String ettn, ProviderCredentials creds) throws EInvoiceException {
         try {
             HttpJson.Response resp = HttpJson.get(
-                    baseUrl(creds) + "/earchive/status/" + ettn,
+                    baseUrl(creds) + "/earchive/status/" + HttpJson.pathSegment(ettn),
                     authHeaders(creds));
             return interpret(resp, "durum sorgu");
         } catch (IOException e) {
