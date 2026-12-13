@@ -1,46 +1,39 @@
 name: Standalone Resurrected — Cross-Platform Build
 
-# 2004–2010 orijinal Turquaz Standalone kaynak kodunu modern toolchain ile
-# Linux/Windows/macOS (x86_64 + aarch64) için derler ve paketler.
+# Packages the original Turquaz Standalone sources for Linux, Windows,
+# and macOS (x86_64 and aarch64). A tag named standalone-v* also publishes
+# a GitHub Release with those archives attached.
 #
-# Tetiklenme:
-#   - Bu branch'e source / docker değişikliği push'lanırsa: otomatik build,
-#     Actions tab'inde "artifact" olarak indirme linkleri.
-#   - `standalone-v*` tag'i push'lanırsa: ayrıca GitHub Release yaratılır,
-#     5 platform paketi release asset'leri olarak eklenir.
-#   - Actions UI'da "Run workflow" ile elle çalıştırılabilir.
+# Path filters are intentionally absent: a tag push must build even when
+# the tagged commit only touches docs, and main must build after merge.
 
 on:
   push:
     branches:
+      - main
       - legacy/standalone-resurrected
-    paths:
-      - 'docker/**'
-      - 'Turquaz/**'
-      - 'TurquazBusinessLogic/**'
-      - 'TurquazClient/**'
-      - 'TurquazCommon/**'
-      - 'TurquazServer/**'
-      - 'TurquazStandAlone/**'
-      - '.github/workflows/standalone-resurrected.yml'
     tags:
       - 'standalone-v*'
+  pull_request:
+    branches:
+      - main
+      - legacy/standalone-resurrected
   workflow_dispatch:
     inputs:
       swt_version:
         description: 'Eclipse SWT version (Maven Central)'
-        default: '3.124.0'
+        default: '3.131.0'
       targets:
         description: 'Comma-separated target OS list'
         default: 'linux,linux-aarch64,windows,macos,macos-aarch64'
 
 concurrency:
   group: standalone-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 permissions:
-  contents: write   # tag push'unda release yaratabilmek için
-  actions: write    # actions/cache (gha) için (defensive)
+  contents: write
+  actions: write
 
 env:
   SWT_VERSION: ${{ github.event.inputs.swt_version || '3.131.0' }}
@@ -50,7 +43,7 @@ jobs:
   build:
     name: Cross-platform paketleme (Docker)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
 
     steps:
       - name: Checkout source
@@ -65,17 +58,12 @@ jobs:
           context: docker
           tags: turquaz-legacy-build:ci
           load: true
-          # GHA cache: bazi durumlarda buildx driver + load=true ile catisabiliyor;
-          # ilk turlerde devre disi tutuyoruz, build hizliysa hick gerekmiyor.
-          # cache-from: type=gha
-          # cache-to: type=gha,mode=max
 
       - name: Run cross-platform build
         run: |
           set -euo pipefail
           mkdir -p dist
           chmod 777 dist
-          # Container icinde runner kullanicisi (uid:gid) ile yaz: /out izin sorunu olmasin.
           docker run --rm \
             -u "$(id -u):$(id -g)" \
             -v "$PWD":/src:ro \
@@ -84,6 +72,28 @@ jobs:
             -e TARGETS="$TARGETS" \
             -e HOME=/tmp \
             turquaz-legacy-build:ci
+
+      - name: Require every requested package
+        run: |
+          set -euo pipefail
+          missing=0
+          IFS=',' read -ra TGT_LIST <<< "$TARGETS"
+          for tgt in "${TGT_LIST[@]}"; do
+            tgt=$(echo "$tgt" | xargs)
+            case "$tgt" in
+              windows) f="dist/turquaz-standalone-resurrected-windows.zip" ;;
+              linux|linux-aarch64|macos|macos-aarch64)
+                f="dist/turquaz-standalone-resurrected-${tgt}.tar.gz" ;;
+              *) echo "unknown target: $tgt"; missing=1; continue ;;
+            esac
+            if [ ! -f "$f" ]; then
+              echo "missing $f"
+              missing=1
+            else
+              echo "ok $f ($(du -h "$f" | cut -f1))"
+            fi
+          done
+          exit "$missing"
 
       - name: Inspect artifacts (sha256)
         run: |
@@ -155,53 +165,55 @@ jobs:
             dist/*.zip
             dist/SHA256SUMS.txt
           token: ${{ secrets.GITHUB_TOKEN }}
-          generate_release_notes: true
-          name: "Turquaz Standalone — Resurrected ${{ github.ref_name }}"
+          name: "Turquaz Standalone ${{ github.ref_name }}"
           body: |
-            **Turquaz Financial Accounting Standalone — Resurrected build**
+            Turquaz Financial Accounting, packaged from the original Java
+            sources with a bundled Eclipse Temurin JRE 17. No separate Java
+            install is required.
 
-            2004–2010 orijinal Turquaz kaynak kodundan (Önsel Armağan, Cem Dayanık,
-            Hüseyin Erkin ve diğerlerinin emeğinden) modern toolchain ile
-            derlenmiş cross-platform paketler.
+            Maintainer: İbrahim Uslu.
+            License: GNU GPL version 3. The original source headers say
+            "GPL version 2 or any later version", which permits this
+            distribution. Those headers are unchanged. See NOTICE in the
+            repository.
 
-            ## İndirme
+            ## Packages
 
-            | OS | Mimari | Dosya |
-            |----|--------|-------|
-            | Linux  | x86_64  | `turquaz-standalone-resurrected-linux.tar.gz` |
-            | Linux  | aarch64 | `turquaz-standalone-resurrected-linux-aarch64.tar.gz` |
-            | Windows| x86_64  | `turquaz-standalone-resurrected-windows.zip` |
-            | macOS  | Intel   | `turquaz-standalone-resurrected-macos.tar.gz` |
-            | macOS  | Apple Silicon | `turquaz-standalone-resurrected-macos-aarch64.tar.gz` |
+            | OS | Architecture | File |
+            |----|--------------|------|
+            | Linux | x86_64 | `turquaz-standalone-resurrected-linux.tar.gz` |
+            | Linux | aarch64 | `turquaz-standalone-resurrected-linux-aarch64.tar.gz` |
+            | Windows | x86_64 | `turquaz-standalone-resurrected-windows.zip` |
+            | macOS | Intel | `turquaz-standalone-resurrected-macos.tar.gz` |
+            | macOS | Apple Silicon | `turquaz-standalone-resurrected-macos-aarch64.tar.gz` |
 
-            ## Çalıştırma
+            Checksums: `SHA256SUMS.txt`.
 
-            **Java 17+** kurulu olmalı ([Adoptium Temurin 17 LTS](https://adoptium.net) önerilir).
+            ## Run
 
-            ```bash
-            # Linux / macOS
-            tar xzf turquaz-standalone-resurrected-<platform>.tar.gz
-            cd turquaz-standalone
-            ./turquaz.sh
-            ```
+            Linux or macOS: unpack the `.tar.gz`, enter `turquaz-standalone`,
+            run `./turquaz.sh`.
 
-            ```cmd
-            REM Windows
-            unzip turquaz-standalone-resurrected-windows.zip
-            cd turquaz-standalone
-            turquaz.bat
-            ```
+            Windows: unpack the zip and run `turquaz.bat`.
 
-            ## Build pipeline
+            The first launch loads the original 0.8 Beta 4 seed (chart of
+            accounts, menus, services). The seeded login is `admin` /
+            `admin`. Change it before recording real books. The database is
+            embedded HSQLDB, one user at a time.
 
-            - Eclipse SWT ${{ env.SWT_VERSION }} (Maven Central, modern 64-bit native lib'lerle)
-            - Hibernate 3.6.10.Final (orijinal 3.0.3'ten swap)
-            - HSQLDB 2.7.2 (orijinal 1.7.3'ten swap)
-            - Hibernate `hbm2ddl.auto=update` ile schema entity'lerden otomatik
+            ## What this build is
 
-            Ayrıntılar: [`docker/README.md`](../tree/${{ github.sha }}/docker/README.md)
+            Original Turquaz sources, Eclipse SWT ${{ env.SWT_VERSION }},
+            JFace 3.14, Hibernate 3.6.10, HSQLDB 2.7.2, Temurin JRE 17
+            inside the archive.
 
-            **Lisans:** GNU GPL v2 (orijinal Turquaz lisansı).
+            Menu permission checks are bypassed so the demo shows every
+            menu. The 2005 JasperReports / iText / POI report jars are
+            still on the classpath. This is a resurrected desktop build,
+            not a certified e-invoice product. GİB e-Arşiv is not in this
+            package.
+
+            Build definition: `docker/README.md` at `${{ github.sha }}`.
 
       - name: Summary
         if: always()

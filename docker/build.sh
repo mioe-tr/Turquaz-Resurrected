@@ -21,6 +21,7 @@ OUT=${OUT:-/out}
 SWT_VERSION=${SWT_VERSION:-3.131.0}
 TARGETS=${TARGETS:-linux,linux-aarch64,windows,macos,macos-aarch64}
 ENCODING=${ENCODING:-ISO-8859-9}
+failed=0
 
 declare -A SWT_ART=(
     [linux]="org.eclipse.swt.gtk.linux.x86_64"
@@ -722,11 +723,13 @@ for tgt in "${TGT_LIST[@]}"; do
     art="${SWT_ART[$tgt]:-}"
     ext="${ARCHIVE_EXT[$tgt]:-}"
     if [[ -z "$art" ]]; then
-        err "Bilinmeyen hedef: '$tgt' — atlandı"
+        err "Bilinmeyen hedef: '$tgt'"
+        failed=1
         continue
     fi
 
     sub "$tgt"
+    tgt_failed=0
     STAGE="$WORK/stage-$tgt"
     cp -a TurquazStandAlone/dist "$STAGE"
 
@@ -735,6 +738,7 @@ for tgt in "${TGT_LIST[@]}"; do
     if ! curl -fsSL "$URL" -o "$STAGE/lib/swt.jar.new"; then
         err "$tgt: SWT indirme başarısız — $URL"
         rm -rf "$STAGE"
+        failed=1
         continue
     fi
 
@@ -785,17 +789,25 @@ for tgt in "${TGT_LIST[@]}"; do
         [org.eclipse.equinox.registry]="3.8.0"
         [org.eclipse.osgi]="3.13.0"
     )
-    for art in "${!JF_DEPS[@]}"; do
-        v="${JF_DEPS[$art]}"
-        JF_URL="$MVN_BASE/org/eclipse/platform/${art}/${v}/${art}-${v}.jar"
-        JF_PATH="$STAGE/lib/${art}-${v}.jar"
-        if curl -fsSL "$JF_URL" -o "$JF_PATH" 2>/dev/null; then
+    for jf_art in "${!JF_DEPS[@]}"; do
+        v="${JF_DEPS[$jf_art]}"
+        JF_URL="$MVN_BASE/org/eclipse/platform/${jf_art}/${v}/${jf_art}-${v}.jar"
+        JF_PATH="$STAGE/lib/${jf_art}-${v}.jar"
+        if curl -fsSL "$JF_URL" -o "$JF_PATH"; then
             # Eclipse Foundation imzasini sil — eski Turquaz jasperreports vs.
             # ayni paketi imzasiz iceriyorsa mixed signer SecurityException
             # atiyor (ornegin: org.eclipse.jface.text.IWidgetTokenKeeper).
             zip -dq "$JF_PATH" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' 2>/dev/null || true
+        else
+            err "$tgt: Eclipse bagimliligi indirilemedi — $JF_URL"
+            tgt_failed=1
+            failed=1
         fi
     done
+    if [[ "$tgt_failed" -ne 0 ]]; then
+        err "$tgt: indirme hatasi, paket uretilmedi"
+        continue
+    fi
 
     # SWT 3.131'de kaldirilan TableTreeItem icin stub jar.
     # KRITIK: JFace 3.14'in OpenStrategy$1.setSelection bytecode'u
@@ -838,9 +850,18 @@ package org.eclipse.swt.custom;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Table;
 public class TableTree extends Composite {
-    public TableTree(Composite parent, int style) { super(parent, style); }
+    private Table table;
+    public TableTree(Composite parent, int style) {
+        super(parent, style);
+        setLayout(new org.eclipse.swt.layout.FillLayout());
+        table = new Table(this, style);
+        table.setHeaderVisible(true);
+        table.setLinesVisible(true);
+    }
     public TableTreeItem[] getItems() { return new TableTreeItem[0]; }
-    public Table getTable() { return null; }
+    public int getItemCount() { return 0; }
+    public void removeAll() {}
+    public Table getTable() { return table; }
 }
 JSRC
         JAVAC17="${JDK17_HOME:-/opt/jdk17}/bin/javac"
@@ -887,8 +908,19 @@ JSRC
                 sub "JRE 17 bundled: $STAGE/jre"
             fi
         else
-            err "$tgt: JRE 17 indirme basarisiz"
+            err "$tgt: JRE 17 indirme basarisiz — $JRE_URL"
+            failed=1
+            continue
         fi
+    else
+        err "$tgt: JRE arsivi tanimli degil"
+        failed=1
+        continue
+    fi
+    if [[ ! -e "$STAGE/jre/bin/java" && ! -e "$STAGE/jre/bin/java.exe" && ! -e "$STAGE/jre/Contents/Home/bin/java" ]]; then
+        err "$tgt: paket icinde JRE 17 bulunamadi"
+        failed=1
+        continue
     fi
 
     # 3c. Platform launcher
@@ -946,19 +978,21 @@ SWT artefaktı:   $art
 SWT sürümü:      $SWT_VERSION (Eclipse SWT, Maven Central)
 Build zamanı:    $(date -u +%Y-%m-%dT%H:%M:%SZ)
 Java target:     1.8 (-source 8 -target 8) — bytecode Java 8+ uyumlu
-Runtime gereği:  Java 17+ (SWT 3.122+ Java 17 isteyor)
+Runtime:         Gömülü Eclipse Temurin JRE 17 (paketin jre/ dizini)
 Kodlama:         $ENCODING
 
-Kaynak yazarlar (CVS, 2004–2010):
-  Önsel Armağan (onsel)     — 1038 commit
-  Cem Dayanık   (cemdayanik) —  577 commit
-  Hüseyin Erkin (huseyiner)  —  143 commit
-  cem, huseyin, ehad, erhanb
+Kaynak yazarlar (CVS, 2004–2010; sayılar depo README'sindeki döküm):
+  Önsel Armağan (onsel)                 — 1038 commit
+  Cem Dayanık (cem, cemdayanik)         — 1193 commit
+  Hüseyin Ergün (huseyin, huseyiner)    —  346 commit
+  ehad — 10 commit; erhanb — 8 commit
 
 Çalıştırma:
   $(case "$tgt" in windows) echo "turquaz.bat";; *) echo "./turquaz.sh";; esac)
+  İlk giriş (orijinal 0.8 Beta 4 seed): kullanıcı admin, şifre admin.
 
-Lisans: GNU General Public License v2 (GPLv2) — orijinal Turquaz lisansı.
+Lisans: GNU GPL sürüm 3. Orijinal dosyalar "GPL sürüm 2 veya sonrası"
+ile yayımlanmıştı; bu dağıtım o izinle GPLv3 altındadır. Ayrıntı: NOTICE.
 INFO
 
     # 3e. Paketle
@@ -978,6 +1012,11 @@ INFO
 
     sub "  → $(basename "$ART") ($(du -sh "$ART" | cut -f1))"
 done
+
+if [[ "$failed" -ne 0 ]]; then
+    err "Bir veya daha fazla hedef paketleneemedi"
+    exit 1
+fi
 
 log "Tamamlandı. Artefaktlar:"
 ls -lh "$OUT"

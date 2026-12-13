@@ -1,9 +1,9 @@
 FROM eclipse-temurin:8-jdk-jammy
 
 LABEL org.opencontainers.image.title="Turquaz Standalone — Resurrected build environment"
-LABEL org.opencontainers.image.description="2005-2010 Turquaz kaynak kodunu modern SWT 3.124 ile cross-platform paketleyen Docker yigini. Build env: Java 8 LTS (orijinal kodun javax.rmi.PortableRemoteObject vd. eski J2EE bagimliliklari Java 11+'da kaldirildi). Runtime: kullanici Java 17+ kuracak (modern SWT icin)."
+LABEL org.opencontainers.image.description="2005-2010 Turquaz kaynak kodunu SWT 3.131 ve gomulu Temurin JRE 17 ile cross-platform paketleyen Docker yigini. Derleme: JDK 8 (javax.rmi) ve yaninda JDK 17 (SWT stub). Dagitim: GNU GPL surum 3; orijinal kaynak GPL surum 2 veya sonrasi."
 LABEL org.opencontainers.image.source="https://github.com/mioe-tr/Turquaz-Resurrected"
-LABEL org.opencontainers.image.licenses="GPL-2.0-or-later"
+LABEL org.opencontainers.image.licenses="GPL-3.0-only"
 
 ENV DEBIAN_FRONTEND=noninteractive
 

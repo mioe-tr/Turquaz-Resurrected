@@ -1,169 +1,116 @@
-# Turquaz Standalone — Resurrected build environment
+# Turquaz Standalone — build environment
 
-Bu Docker yığını, 2005–2010 dönemi **orijinal Turquaz Financial Accounting**
-(`0.8.x`) kaynak kodunu — Hüseyin Erkin, Önsel Armağan ve Cem Dayanık'ın
-emeğini — modern Eclipse SWT 3.124 ile yeniden derler ve Linux, Windows,
-macOS (x86_64 + Apple Silicon dahil) için dağıtılabilir paketler üretir.
+This image compiles the original Turquaz 0.8 sources and packs them for
+Linux, Windows, and macOS. The application code is not rewritten here.
+`build.sh` copies the five modules into a work directory, applies the
+small runtime patches, and swaps the libraries that cannot start on a
+current JVM.
 
-Felsefe: **modernleştirirken aynı zamanda diriltmek**. Kaynak kodu sıfır
-ya da minimum değişiklikle korumayı, dış katmanları (Java runtime, SWT
-versiyonu, paketleme) ise modern dünyaya getirmeyi hedefler.
+The image is the supported way to build. GitHub Actions uses the same
+`Dockerfile` and `build.sh`.
 
-## Hızlı başlangıç
+## Build
 
-Bu branch'in (legacy/standalone-resurrected) kökünden:
+From the repository root:
 
 ```bash
-# 1. Build image'ı üret (~700 MB; bir kez)
 docker build -t turquaz-legacy-build docker/
-
-# 2. Tüm hedef OS'ler için artefakt üret (~30 sn)
 docker run --rm \
     -v "$PWD":/src:ro \
     -v "$PWD/dist":/out \
     turquaz-legacy-build
-
-# 3. Çıktı:
-ls dist/
-# turquaz-standalone-resurrected-linux.tar.gz          (15 MB)
-# turquaz-standalone-resurrected-linux-aarch64.tar.gz
-# turquaz-standalone-resurrected-windows.zip
-# turquaz-standalone-resurrected-macos.tar.gz
-# turquaz-standalone-resurrected-macos-aarch64.tar.gz
 ```
 
-Açtıktan sonra Linux/Mac'te `./turquaz.sh`, Windows'ta `turquaz.bat` —
-**Java 17+ kurulu olmalı** (Adoptium Temurin önerilir).
+Output (each archive contains a Temurin 17 JRE):
 
-## Yapılandırma
+```text
+dist/turquaz-standalone-resurrected-linux.tar.gz
+dist/turquaz-standalone-resurrected-linux-aarch64.tar.gz
+dist/turquaz-standalone-resurrected-windows.zip
+dist/turquaz-standalone-resurrected-macos.tar.gz
+dist/turquaz-standalone-resurrected-macos-aarch64.tar.gz
+```
+
+Unpack and run `./turquaz.sh` or `turquaz.bat`. A system Java install is
+not required.
+
+## Configuration
 
 ```bash
 docker run --rm -v "$PWD":/src:ro -v "$PWD/dist":/out \
     -e TARGETS=linux,windows \
-    -e SWT_VERSION=3.124.100 \
+    -e SWT_VERSION=3.131.0 \
     -e ENCODING=ISO-8859-9 \
     turquaz-legacy-build
 ```
 
-| Env var | Varsayılan | Açıklama |
-|---------|------------|----------|
-| `TARGETS` | `linux,linux-aarch64,windows,macos,macos-aarch64` | Üretilecek paketler |
-| `SWT_VERSION` | `3.124.0` | Maven Central'dan çekilen Eclipse SWT |
-| `ENCODING` | `ISO-8859-9` | Kaynak kodun karakter kodlaması (Türkçe Latin-5) |
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `TARGETS` | `linux,linux-aarch64,windows,macos,macos-aarch64` | Archives to produce |
+| `SWT_VERSION` | `3.131.0` | Eclipse SWT from Maven Central |
+| `ENCODING` | `ISO-8859-9` | Source encoding (Turkish Latin-5) |
+| `JFACE_VERSION` | `3.14.0` | Last JFace line that still has the old content-assist types |
+| `JRE_RELEASE` | `17.0.13_11` | Temurin JRE bundled into each archive |
 
-## Build pipeline (build.sh ne yapıyor?)
+If an SWT, JFace, or JRE download fails, the script exits non-zero and
+does not emit that platform's archive.
 
-1. **Kaynak kopyalama**: 5 modülü (`TurquazCommon`, `TurquazServer`,
-   `TurquazBusinessLogic`, `TurquazStandAlone`, `TurquazClient`) `/src`'ten
-   çalışma dizinine kopyalar.
-2. **Eski binary temizliği**: 2005 dağıtımıyla gelmiş `turquaz-*.jar`
-   kalıntılarını siler (yoksa javac classpath'inde aşılan eski sürümleri
-   bulur ve "method not found" hatası verir).
-3. **Java 9+ patch**: `Starter.java`'daki `new URLClassLoader(urls, null)`
-   ifadesini `ClassLoader.getSystemClassLoader()` parent'ı ile değiştirir
-   (Java 9+ modüler runtime'da `java.sql.SQLException` gibi platform
-   modüllerini görebilmek için).
-4. **Derleme**: Her modülü doğru bağımlılık sırasında derler
-   (Common → Server → BL → StandAlone → Client).
-5. **Resource taşıma**: `*.properties` (Türkçe/İngilizce i18n bundle'ları),
-   `*.hbm.xml` (Hibernate mapping), `*.gif`/`*.png` (ikon) ve diğer
-   non-Java kaynakları `bin/` ağaçlarına taşır (javac sadece `.java` ile
-   ilgilenir).
-6. **Ant build**: Orijinal `TurquazStandAlone/build.xml`'i Ant ile koşar;
-   `turquaz-{standalone,client,common,business}.jar` + `run.jar` + `dbgui.jar`
-   üretilir.
-7. **Per-platform paketleme**: Her hedef için:
-   - Maven Central'dan `org.eclipse.swt.<platform>-3.124.0.jar` indir
-   - `dist/lib/swt.jar` olarak kur (yeni SWT native lib'leri jar içinde)
-   - Eski 32-bit `.dll`/`.so` dosyalarını sil
-   - Platform launcher (`turquaz.sh` veya `turquaz.bat`) yaz
-   - `BUILD-INFO.txt` ekle
-   - `.tar.gz` veya `.zip` olarak paketle
+## What the script does
 
-## Mevcut durum (doğrulanmış)
+1. Copies `TurquazCommon`, `TurquazServer`, `TurquazBusinessLogic`,
+   `TurquazStandAlone`, and `TurquazClient` into a temporary directory.
+2. Deletes leftover `turquaz-*.jar` binaries so `javac` cannot bind the
+   2005 class files.
+3. Compiles with JDK 8 (`-source 8 -target 8 -encoding ISO-8859-9`).
+   JDK 8 is required because `javax.rmi` was removed from later JDKs.
+4. Copies properties, Hibernate mappings, and images onto the class path.
+5. Runs the original Ant build to produce `run.jar` and the module jars.
+6. Replaces Hibernate 3.0.3 with 3.6.10 and HSQLDB 1.7.3 with 2.7.2.
+   Hibernate 3.0.3 tries to download its DTD and fails on a current JVM.
+7. For each target, downloads SWT 3.131, JFace 3.14 and the Eclipse
+   Platform 4.8 bundles those jars need, strips JAR signatures (a signed
+   SWT jar plus an unsigned stub in the same package throws
+   `SecurityException`), and adds the precompiled `TableTree` /
+   `TableTreeItem` stubs from `docker/stubs/`.
+8. Downloads a Temurin 17 JRE for that OS and architecture and writes
+   `turquaz.sh` or `turquaz.bat` so it uses `jre/bin/java`.
 
-Lokal test (`xvfb-run` altında Java 21 ile başlatma):
+Patches applied only to the copy (the committed sources stay as imported):
 
-| Aşama | Durum |
-|-------|-------|
-| 5 modülü derleme | ✅ 1184 sınıf, 0 hata |
-| `turquaz-*.jar` üretimi (Ant) | ✅ BUILD SUCCESSFUL |
-| Cross-platform paketleme | ✅ 5/5 platform, 15 MB her biri |
-| Custom URLClassLoader bootstrap | ✅ (patch sonrası) |
-| SWT 3.124 native lib yükleme | ✅ |
-| GUI Display açılışı | ✅ |
-| Türkçe i18n bundle yükleme | ✅ |
-| Hibernate 3.0.3 Configuration init | ✅ |
-| Hibernate `.hbm.xml` mapping yüklemek | ❌ DTD resolver patlıyor |
-| Veritabanı oturum + ilk ekran | ⏳ Henüz |
+| File | Change |
+|------|--------|
+| `Starter.java` | Class loader parent is the system loader, so `java.sql` is visible |
+| `IconSource.java` | Loads `gfx/` with its own class loader |
+| `EngConfiguration.java` | Config path uses `/`, which Windows and Unix both accept |
+| `EngUIEntryFrameStandalone.java` | `java.util.Base64` instead of an Eclipse internal class |
+| `EngDALSessionFactory.java` | HSQLDB memory tables, schema update, then `SeedRunner` |
+| `EngBLServer.java` | Permission checks forced true so menus are visible without a permission seed |
+| `*.hbm.xml` | Mapping DTD 2.0 public id changed to 3.0 |
 
-## Sıradaki adımlar (geliştirme yol haritası)
+`SeedRunner` loads `Turquaz/database/turquaz-08beta4.script` (the chart
+of accounts from the original Windows installer) and `docker/turquaz-views.sql`.
 
-Build pipeline tamamlanmış. Çalışan bir GUI'ye varmak için kalan sürtünme
-20 yıllık Hibernate 3.0.3'ün Java 21 ile uyum problemi:
+## Known limits
 
-```
-org.dom4j.DocumentException: Error on line 1 of document
-http://hibernate.sourceforge.net/hibernate-mapping-2.0.dtd
-```
+- The permission bypass is a demo shortcut. It is not role-based access.
+- JasperReports, iText 1.02b, and POI 2.x are still the 2005 jars.
+- `log4j-1.2.8.jar` is still on the class path.
+- The build does not open the SWT window. A successful Docker run means
+  the archives exist and each one contains a JRE.
+- PostgreSQL connection files exist in the old config tree. The package
+  this script writes uses embedded HSQLDB.
 
-Hibernate 3.0.3, DOCTYPE'ı internet'ten çekmeye çalışıyor; modern dom4j
-sürümünde de DTD lokal cache stratejisi farklılaştı. Çözüm seçenekleri:
+## Layout
 
-1. **Hibernate 3.0.3 → 3.6.10 bump (önerilen)** — Maven Central'da
-   `org.hibernate:hibernate-core:3.6.10.Final` mevcut. DTD'ler jar içinde
-   düzgün resolve edilir, Java 8–17 ile çalışır. Mapping XML şeması
-   geriye uyumlu. `TurquazServer/lib/hibernate/hibernate3.jar`'ı değiştir.
-2. **Local DTD resolver** — `EngDALSessionFactory.<init>` öncesi global
-   bir `org.xml.sax.EntityResolver` kur; `hibernate-mapping-2.0.dtd` ve
-   `hibernate-configuration-3.0.dtd`'leri classpath kaynağı olarak sun.
-3. **`-Dorg.xml.sax.driver=...` + `-Dhttp.proxyHost=`** workaround'u —
-   kırılgan.
+Standalone mode calls business logic in-process through
+`ServiceCallerStandalone`. The client/server edition used
+`ServiceCallerInternet` and a servlet. This image packages standalone.
 
-Sonraki adımlar (tahmini sırayla):
-- [ ] Hibernate 3.6.10 swap → Configuration başarısı
-- [ ] HSQLDB 1.x → 2.7 migrate (dist/database/turquaz.* formatı yükselir)
-- [ ] İlk ekran açılır mı doğrula (login + module list)
-- [ ] CGLIB 2.x → 3.x bump (Hibernate 3.6.10 zaten yeni CGLIB ile gelir)
-- [ ] Mac aarch64 üzerinde el ile sınama
-- [ ] CI: GitHub Actions matrix build (Linux/Win/Mac runner'ları)
+## License
 
-## Bilinen sürtünmeler
-
-- **Hibernate 3.0.3 + Java 17/21**: DTD resolver başlatamıyor (yukarıda).
-- **CGLIB 2.x reflection**: `--add-opens` flag'leri Launcher'larda zaten
-  ekli (`java.base/java.lang`, `java.lang.reflect`, `java.util`).
-- **SWT 3.124 minimum Java 17**: Java 8 launcher denemesi
-  `UnsupportedClassVersionError` verir; bilinçli karar.
-- **`Invalid image` uyarıları**: `icons/Ok24.gif` vb. dosyalar eski SWT
-  versiyonu için format spesifik; modern SWT okuyamıyor. Uygulama
-  bunlarsız da çalışır (sadece toolbar ikonları kayıp).
-- **DBus session manager** uyarıları: container içinde
-  GNOME/Xfce session yok; SWT bunsuz çalışır, uyarı sadece.
-
-## Geliştirme akışı
-
-Kaynak kodu düzenle (`TurquazClient/src/...`), Docker'ı tekrar koştur,
-güncellenmiş paketler. Build ortamı tekrarlanabilir, native lib indirme
-yok. Eclipse IDE ile düzenleme için modüllerdeki `.classpath` dosyaları
-hâlâ duruyor; "Import Existing Projects" akışı çalışır.
-
-## Mimari notlar
-
-- **Strategy pattern**: `ServiceCaller` interface'i (TurquazCommon), iki
-  implementasyon — `ServiceCallerInternet` (HTTP servlet RPC, TurquazClient)
-  ve `ServiceCallerStandalone` (in-process Hibernate). Standalone modunda
-  UI doğrudan Hibernate session ile konuşur.
-- **Reflection-driven RPC**: `turq_services` tablosundan `(class, method)`
-  okur, runtime'da reflection ile invoke eder.
-- **Embedded HSQLDB**: `dist/database/turquaz.*` dosyaları olarak gömülü;
-  ayrıca `dist/config/postgresql/database.properties` ile harici PostgreSQL
-  seçeneği.
-- Ayrıntılar için bakınız `legacy/standalone-resurrected` branch'inin
-  kök `README.md`'si ve TurquazStandAlone modülünün mimari incelemesi.
-
-## Lisans
-
-Orijinal Turquaz **GPLv2** ile dağıtılmıştı; bu reprodüksiyon ve build
-katmanı da GPLv2-uyumlu kalır. Modern Turquaz Resurrected (ana branch)
-GPLv3.
+The original sources are GPL version 2 or later. This build tooling is
+distributed under GPL version 3, which that grant allows. See
+[NOTICE](../NOTICE) in the repository root. Original copyright headers
+are not modified by the image build except for the runtime patches
+listed above, and those patches are applied to the copy in the
+container, not committed back over the authors' files.
