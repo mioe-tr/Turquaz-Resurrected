@@ -1,0 +1,242 @@
+name: Standalone Resurrected — Cross-Platform Build
+
+# Packages the original Turquaz Standalone sources for Linux, Windows,
+# and macOS (x86_64 and aarch64). A tag named standalone-v* also publishes
+# a GitHub Release with those archives attached.
+#
+# Path filters are intentionally absent: a tag push must build even when
+# the tagged commit only touches docs, and main must build after merge.
+
+on:
+  push:
+    branches:
+      - main
+      - legacy/standalone-resurrected
+    tags:
+      - 'standalone-v*'
+  pull_request:
+    branches:
+      - main
+      - legacy/standalone-resurrected
+  workflow_dispatch:
+    inputs:
+      swt_version:
+        description: 'Eclipse SWT version (Maven Central)'
+        default: '3.131.0'
+      targets:
+        description: 'Comma-separated target OS list'
+        default: 'linux,linux-aarch64,windows,macos,macos-aarch64'
+
+concurrency:
+  group: standalone-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+permissions:
+  contents: write
+  actions: write
+
+env:
+  SWT_VERSION: ${{ github.event.inputs.swt_version || '3.131.0' }}
+  TARGETS:     ${{ github.event.inputs.targets || 'linux,linux-aarch64,windows,macos,macos-aarch64' }}
+
+jobs:
+  build:
+    name: Cross-platform paketleme (Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build legacy-build image
+        uses: docker/build-push-action@v6
+        with:
+          context: docker
+          tags: turquaz-legacy-build:ci
+          load: true
+
+      - name: Run cross-platform build
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          chmod 777 dist
+          docker run --rm \
+            -u "$(id -u):$(id -g)" \
+            -v "$PWD":/src:ro \
+            -v "$PWD/dist":/out \
+            -e SWT_VERSION="$SWT_VERSION" \
+            -e TARGETS="$TARGETS" \
+            -e HOME=/tmp \
+            turquaz-legacy-build:ci
+
+      - name: Require every requested package
+        run: |
+          set -euo pipefail
+          missing=0
+          IFS=',' read -ra TGT_LIST <<< "$TARGETS"
+          for tgt in "${TGT_LIST[@]}"; do
+            tgt=$(echo "$tgt" | xargs)
+            case "$tgt" in
+              windows) f="dist/turquaz-standalone-resurrected-windows.zip" ;;
+              linux|linux-aarch64|macos|macos-aarch64)
+                f="dist/turquaz-standalone-resurrected-${tgt}.tar.gz" ;;
+              *) echo "unknown target: $tgt"; missing=1; continue ;;
+            esac
+            if [ ! -f "$f" ]; then
+              echo "missing $f"
+              missing=1
+            else
+              echo "ok $f ($(du -h "$f" | cut -f1))"
+            fi
+          done
+          exit "$missing"
+
+      - name: Inspect artifacts (sha256)
+        run: |
+          echo "=== Üretilen paketler ==="
+          ls -lh dist/
+          echo
+          echo "=== SHA-256 ==="
+          (cd dist && sha256sum *.tar.gz *.zip 2>/dev/null | tee SHA256SUMS.txt)
+
+      - name: Upload — linux x86_64
+        if: hashFiles('dist/turquaz-standalone-resurrected-linux.tar.gz') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: turquaz-standalone-resurrected-linux
+          path: dist/turquaz-standalone-resurrected-linux.tar.gz
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Upload — linux aarch64
+        if: hashFiles('dist/turquaz-standalone-resurrected-linux-aarch64.tar.gz') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: turquaz-standalone-resurrected-linux-aarch64
+          path: dist/turquaz-standalone-resurrected-linux-aarch64.tar.gz
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Upload — windows x86_64
+        if: hashFiles('dist/turquaz-standalone-resurrected-windows.zip') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: turquaz-standalone-resurrected-windows
+          path: dist/turquaz-standalone-resurrected-windows.zip
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Upload — macOS x86_64 (Intel)
+        if: hashFiles('dist/turquaz-standalone-resurrected-macos.tar.gz') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: turquaz-standalone-resurrected-macos
+          path: dist/turquaz-standalone-resurrected-macos.tar.gz
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Upload — macOS aarch64 (Apple Silicon)
+        if: hashFiles('dist/turquaz-standalone-resurrected-macos-aarch64.tar.gz') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: turquaz-standalone-resurrected-macos-aarch64
+          path: dist/turquaz-standalone-resurrected-macos-aarch64.tar.gz
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Upload — checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: SHA256SUMS
+          path: dist/SHA256SUMS.txt
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Create GitHub Release (on tag)
+        if: startsWith(github.ref, 'refs/tags/standalone-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          token: ${{ secrets.GITHUB_TOKEN }}
+          name: "Turquaz Standalone ${{ github.ref_name }}"
+          body: |
+            Turquaz Financial Accounting, packaged from the original Java
+            sources with a bundled Eclipse Temurin JRE 17. No separate Java
+            install is required.
+
+            Maintainer: İbrahim Uslu.
+            License: GNU GPL version 3. The original source headers say
+            "GPL version 2 or any later version", which permits this
+            distribution. Those headers are unchanged. See NOTICE in the
+            repository.
+
+            ## Packages
+
+            | OS | Architecture | File |
+            |----|--------------|------|
+            | Linux | x86_64 | `turquaz-standalone-resurrected-linux.tar.gz` |
+            | Linux | aarch64 | `turquaz-standalone-resurrected-linux-aarch64.tar.gz` |
+            | Windows | x86_64 | `turquaz-standalone-resurrected-windows.zip` |
+            | macOS | Intel | `turquaz-standalone-resurrected-macos.tar.gz` |
+            | macOS | Apple Silicon | `turquaz-standalone-resurrected-macos-aarch64.tar.gz` |
+
+            Checksums: `SHA256SUMS.txt`.
+
+            ## Run
+
+            Linux or macOS: unpack the `.tar.gz`, enter `turquaz-standalone`,
+            run `./turquaz.sh`.
+
+            Windows: unpack the zip and run `turquaz.bat`.
+
+            The first launch loads the original 0.8 Beta 4 seed (chart of
+            accounts, menus, services). The seeded login is `admin` /
+            `admin`. Change it before recording real books. The database is
+            embedded HSQLDB, one user at a time.
+
+            ## What this build is
+
+            Original Turquaz sources, Eclipse SWT ${{ env.SWT_VERSION }},
+            JFace 3.14, Hibernate 3.6.10, HSQLDB 2.7.2, Temurin JRE 17
+            inside the archive.
+
+            Menu permission checks are bypassed so the demo shows every
+            menu. The 2005 JasperReports / iText / POI report jars are
+            still on the classpath. This is a resurrected desktop build,
+            not a certified e-invoice product. GİB e-Arşiv is not in this
+            package.
+
+            Build definition: `docker/README.md` at `${{ github.sha }}`.
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Turquaz Standalone — Resurrected build"
+            echo
+            echo "**SWT:** \`$SWT_VERSION\`  •  **Targets:** \`$TARGETS\`"
+            echo
+            if [ -d dist ]; then
+              echo "### Üretilen paketler"
+              echo
+              echo "| Dosya | Boyut |"
+              echo "|-------|-------|"
+              for f in dist/*.tar.gz dist/*.zip; do
+                [ -f "$f" ] && echo "| \`$(basename "$f")\` | $(du -h "$f" | cut -f1) |"
+              done
+              echo
+              if [ -f dist/SHA256SUMS.txt ]; then
+                echo "### SHA-256"
+                echo '```'
+                cat dist/SHA256SUMS.txt
+                echo '```'
+              fi
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
